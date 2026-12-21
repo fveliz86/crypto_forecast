@@ -7,7 +7,7 @@ import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import holidays
-from utils import (
+from src.utils import (
     cargar_criptos_json,
     feature_engineering
 )
