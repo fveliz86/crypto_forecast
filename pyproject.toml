@@ -13,16 +13,18 @@ dependencies = [
     "python-dateutil==2.9.0.post0",
     "scikit-learn==1.4.2",
     "streamlit==1.68.0",
+    "prophet==1.6.0",
+    "pmdarima==2.1.1",
 ]
 
 [dependency-groups]
 dev = [
     "aiofiles==25.1.0",
     "aiohttp==3.14.3",
-    "ipykernel>=7.4.0",
+    "ipykernel==7.4.0",
     "matplotlib==3.10.8",
     "notebook==7.0.8",
-    "pmdarima==2.1.1",
+    "xgboost==3.5.0",    
     "python-dotenv==1.2.3",
     "requests==2.31.0",
     "seaborn==0.13.2",

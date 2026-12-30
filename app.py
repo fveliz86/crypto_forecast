@@ -32,14 +32,18 @@ st.set_page_config(
 
 MODEL_LABELS = {
     "baseline": "Baseline",
+    "random_walk": "Random Walk",
     "feature_engineering": "Feature Engineering",
     "feature_selection": "Feature Selection",
     "auto_arima": "Auto ARIMA",
-    "manual_arima": "Manual ARIMA"
+    # "manual_arima": "Manual ARIMA",
+    "Prophet_v2": "Prophet - Regresores",
+    "Prophet_v3": "Prophet - HP optimizados",
+    "Prophet_v4": "Prophet - Regresores optimizados"
 }
 
-COIN_IDS = ['bitcoin', 'ethereum', 'cardano']
 
+COIN_IDS = ['bitcoin', 'ethereum', 'cardano']
 
 
 # =========================================================
@@ -616,6 +620,115 @@ def predecir_arima(
 
 
 # =========================================================
+# Predicción Random Walk
+# =========================================================
+
+def predecir_random_walk(df_coin, artifact):
+
+    model = artifact["model"]
+    feature_names = list(artifact["feature_names"])
+
+    df_latest = (
+        df_coin
+        .sort_values("date")
+        .dropna(subset=["price_usd"])
+        .tail(1)
+        .copy()
+    )
+
+    X_latest = df_latest[feature_names]
+
+    pred = model.transform(X_latest).ravel()[0]
+
+    return float(pred)
+
+
+# =========================================================
+# Predicción Prophet
+# =========================================================
+
+def predecir_prophet(df, coin_id, coin_ids, artifact):
+
+    model = artifact["model"]
+    feature_names = list(artifact["feature_names"])
+
+    df_fe = feature_engineering(df, coin_ids)
+
+    df_coin = df_fe.loc[df_fe["coin_id"] == coin_id].copy()
+
+    # Verificar que el feature engineering conserve la fecha actual.
+    ultima_fecha = df.loc[
+        (df["coin_id"] == coin_id) & df["price_usd"].notna(),
+        "date"
+    ].max()
+
+    df_coin = df_coin.loc[df_coin["date"] == ultima_fecha]
+
+    if df_coin.empty:
+        raise ValueError(
+            "Feature engineering no conserva la última fecha disponible. "
+            "Revisar que no se elimine por price_next_day nulo."
+        )
+
+    # --------------------------------------------------
+    # Última observación disponible
+    # --------------------------------------------------
+
+    df_latest = (
+        df_coin
+        .sort_values("date")
+        .tail(1)
+        .copy()
+    )
+
+    # --------------------------------------------------
+    # Validar regresores
+    # --------------------------------------------------
+
+    missing_features = [
+        col for col in feature_names
+        if col not in df_latest.columns
+    ]
+
+    if missing_features:
+
+        raise ValueError(
+            f"Regresores faltantes: {missing_features}"
+        )
+
+    # --------------------------------------------------
+    # Preparar dataframe para Prophet
+    # --------------------------------------------------
+
+    X_latest = df_latest[feature_names].copy()
+
+    X_latest["ds"] = (
+        pd.to_datetime(df_latest["date"])
+        + pd.Timedelta(days=1)
+    )
+
+    X_latest = X_latest[
+        ["ds"] + feature_names
+    ]
+
+    if X_latest.isna().any().any():
+
+        raise ValueError(
+            "Existen valores nulos en los regresores de Prophet"
+        )
+
+    # --------------------------------------------------
+    # Predicción
+    # --------------------------------------------------
+
+    forecast = model.predict(X_latest)
+
+    pred = forecast["yhat"].iloc[0]
+
+    return float(pred)
+
+
+# =========================================================
 # App
 # =========================================================
 
@@ -683,13 +796,7 @@ def plot_test_predictions(
     evaluations
 ):
 
-    labels = {
-        "baseline": "Baseline",
-        "feature_engineering": "Feature Engineering",
-        "feature_selection": "Feature Selection",
-        "auto_arima": "Auto ARIMA",
-        "manual_arima": "Manual ARIMA"
-    }
+    labels = MODEL_LABELS
 
     # ---------------------------------------------------------
     # Buscar una evaluación válida para obtener Ground Truth
@@ -869,13 +976,7 @@ with tab1:
     # ---------------------------------------------------------
     # Cargar evaluaciones de TODOS los modelos
     # ---------------------------------------------------------
-    MODEL_TYPES = [
-        "baseline",
-        "feature_engineering",
-        "feature_selection",
-        "auto_arima",
-        "manual_arima"
-    ]
+    MODEL_TYPES = list(MODEL_LABELS)
 
     evaluations = {
         model_type: cargar_evaluacion(
@@ -928,14 +1029,13 @@ with tab1:
         ):
 
             metrics_data.append({
-                "Modelo": MODEL_LABELS[
-                    model_type
-                ],
-                "MAE": evaluation["mae"],
-                "RMSE": evaluation["rmse"],
+                "Modelo": MODEL_LABELS[model_type],
                 "R²": evaluation["r2"],
-                "MASE": evaluation["mase"],
-                "sMAPE (%)": evaluation["smape"]
+                "RMSE": round(evaluation["rmse"],2),
+                "Skill Score RMSE": evaluation.get(
+                    "skill_score_rmse",
+                    np.nan
+                )
             })
 
         df_metrics = pd.DataFrame(
@@ -948,12 +1048,10 @@ with tab1:
 
         st.dataframe(
             df_metrics.style.format({
-                "MAE": "{:,.2f}",
+                "R²": "{:.4f}",
                 "RMSE": "{:,.2f}",
-                "R²": "{:.3f}",
-                "MASE": "{:.3f}",
-                "sMAPE (%)": "{:.2f}"
-            }),
+                "Skill Score RMSE": "{:.2%}"
+            }, na_rep="-"),
             use_container_width=True,
             hide_index=True
         )
@@ -1163,10 +1261,28 @@ elif model_type_pred == "feature_selection":
 
 elif model_type_pred in [
     "auto_arima",
-    "manual_arima"
+    # "manual_arima"
 ]:
 
     prediction = predecir_arima(
+        artifact
+    )
+
+
+elif model_type_pred == "random_walk":
+
+    prediction = predecir_random_walk(
+        df_coin,
+        artifact
+    )
+
+
+elif model_type_pred.lower().startswith("prophet"):
+
+    prediction = predecir_prophet(
+        df,
+        coin_id_pred,
+        COIN_IDS,
         artifact
     )
 
